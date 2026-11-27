@@ -1,0 +1,50 @@
+name: Decode chart PNGs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  decode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decode base64-encoded PNG files
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import base64
+          charts = Path("charts")
+          if not charts.exists():
+              raise SystemExit("charts/ is missing")
+          changed = False
+          for path in sorted(charts.iterdir()):
+              if path.suffix.lower() != ".png":
+                  continue
+              data = path.read_bytes()
+              if data.startswith(b"\x89PNG\r\n\x1a\n"):
+                  print(f"{path} already a PNG ({len(data)} bytes)")
+                  continue
+              raw = base64.b64decode(data, validate=True)
+              if not raw.startswith(b"\x89PNG\r\n\x1a\n"):
+                  raise SystemExit(f"{path} did not decode to a PNG")
+              path.write_bytes(raw)
+              print(f"decoded {path} -> {len(raw)} bytes")
+              changed = True
+          Path("/tmp/charts-changed").write_text("yes" if changed else "no")
+          PY
+      - name: Commit binary PNGs
+        run: |
+          if [ "$(cat /tmp/charts-changed)" != "yes" ]; then
+            echo "No decode needed"
+            exit 0
+          fi
+          git config user.name "vmgs65-cell"
+          git config user.email "238852161+vmgs65-cell@users.noreply.github.com"
+          git add charts/*.png
+          git commit -m "Store 2026-11-27 charts as binary PNGs"
+          git push
